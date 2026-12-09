@@ -24,6 +24,8 @@ class World {
     private val rnd = Random(42)  // fixed seed keeps resource indices stable for saves
     val inv = HashMap<String, Int>()
     var quest = 0
+    val progression = ProgressionState()
+    val buildings = ArrayList<PlacedBuilding>()
     val resources = ArrayList<Res>()
     private val statics = ArrayList<Prop>()
     private var cache: List<ModelInstance>? = null
@@ -121,6 +123,20 @@ class World {
 
     fun count(kind: String) = inv[kind] ?: 0
 
+    fun craft(recipeId: String): Boolean {
+        val recipe = Recipes.all.firstOrNull { it.id == recipeId } ?: return false
+        val crafted = Crafting.craft(inv, recipe)
+        if (crafted) progression.addXp(5)
+        return crafted
+    }
+
+    fun build(type: BuildingType, x: Float, z: Float): Boolean {
+        if (!isLand(x, z)) return false
+        val placed = BuildingSystem.place(inv, buildings, type, x, z)
+        if (placed) progression.addXp(20)
+        return placed
+    }
+
     fun ar(kind: String): String = when (kind) {
         "wood" -> "خشب"
         "stone" -> "حجر"
@@ -157,6 +173,7 @@ class World {
         if (r.hits > 0) return "استمر"
         removeAt(resources.indexOf(r))
         inv[r.kind] = count(r.kind) + 1
+        progression.addXp(10)
         while (quest < goals.size && count(goals[quest].first) >= goals[quest].second) quest++
         return "+1 ${ar(r.kind)}"
     }
