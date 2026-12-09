@@ -1,0 +1,144 @@
+apply plugin: 'com.android.application'
+apply plugin: 'org.jetbrains.kotlin.android'
+
+def configuredPropertiesPath = System.getenv('LOST_KINGDOMS_KEYSTORE_PROPERTIES')
+def ksFile = configuredPropertiesPath ? file(configuredPropertiesPath) : rootProject.file('keystore.properties')
+def hasReleaseKeystore = ksFile.isFile()
+
+android {
+    namespace 'com.lostkingdoms'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.lostkingdoms.game'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseKeystore) {
+                def props = new Properties()
+                props.load(new FileInputStream(ksFile))
+                def configuredStore = props['storeFile']?.toString()
+                if (!configuredStore || !rootProject.file(configuredStore).isFile()) {
+                    throw new GradleException("Release keystore file is missing: ${configuredStore}")
+                }
+                def storePath = new File(configuredStore).isAbsolute() ? new File(configuredStore) : rootProject.file(configuredStore)
+                if (!storePath.isFile()) {
+                    throw new GradleException("Release keystore file is missing: ${storePath}")
+                }
+                storeFile storePath
+                storeType props['storeType'] ?: 'PKCS12'
+                storePassword props['storePassword']
+                keyAlias props['keyAlias']
+                keyPassword props['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+        release {
+            minifyEnabled false
+            // No debug fallback: configure LOST_KINGDOMS_KEYSTORE_PROPERTIES for Release.
+            if (hasReleaseKeystore) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs = ['src/main/assets']
+            jniLibs.srcDirs = ['libs']
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += ['META-INF/robovm/**', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
+    }
+}
+
+configurations {
+    natives
+}
+
+dependencies {
+    implementation project(':core')
+    implementation "com.badlogicgames.gdx:gdx-backend-android:$gdxVersion"
+    natives "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-armeabi-v7a"
+    natives "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-arm64-v8a"
+    natives "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-x86"
+    natives "com.badlogicgames.gdx:gdx-platform:$gdxVersion:natives-x86_64"
+}
+
+task copyAndroidNatives() {
+    doFirst {
+        ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'].each { abi -> file("libs/$abi").mkdirs() }
+        configurations.natives.copy().files.each { jar ->
+            def abi = null
+            if (jar.name.endsWith('natives-armeabi-v7a.jar')) abi = 'armeabi-v7a'
+            else if (jar.name.endsWith('natives-arm64-v8a.jar')) abi = 'arm64-v8a'
+            else if (jar.name.endsWith('natives-x86_64.jar')) abi = 'x86_64'
+            else if (jar.name.endsWith('natives-x86.jar')) abi = 'x86'
+            if (abi != null) {
+                copy {
+                    from zipTree(jar)
+                    into file("libs/$abi")
+                    include '*.so'
+                }
+            }
+        }
+    }
+}
+
+tasks.matching { it.name.contains('merge') && it.name.contains('JniLibFolders') }.configureEach {
+    dependsOn copyAndroidNatives
+}
+
+def validateReleaseSigning = tasks.register('validateReleaseSigning') {
+    doLast {
+        if (!ksFile.isFile()) {
+            throw new GradleException("Release build blocked: signing properties file is missing. Set LOST_KINGDOMS_KEYSTORE_PROPERTIES.")
+        }
+        def props = new Properties()
+        try {
+            props.load(new FileInputStream(ksFile))
+        } catch (Exception e) {
+            throw new GradleException("Release build blocked: cannot read signing properties file ${ksFile}.", e)
+        }
+        ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'].each { key ->
+            if (!props[key]?.toString()?.trim()) {
+                throw new GradleException("Release build blocked: signing property '${key}' is missing.")
+            }
+        }
+        def configuredStore = props['storeFile'].toString()
+        def storePath = new File(configuredStore).isAbsolute() ? new File(configuredStore) : rootProject.file(configuredStore)
+        if (!storePath.isFile()) {
+            throw new GradleException("Release build blocked: signing keystore does not exist: ${storePath}")
+        }
+        def type = (props['storeType'] ?: 'PKCS12').toString()
+        if (!(type.equalsIgnoreCase('PKCS12') || type.equalsIgnoreCase('JKS'))) {
+            throw new GradleException("Release build blocked: unsupported keystore type '${type}'. Use PKCS12 or JKS.")
+        }
+    }
+}
+
+tasks.matching { it.name == 'assembleRelease' || it.name == 'packageRelease' || it.name == 'bundleRelease' }.configureEach {
+    dependsOn validateReleaseSigning
+}

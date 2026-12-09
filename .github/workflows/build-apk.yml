@@ -1,0 +1,81 @@
+name: Build Lost Kingdoms APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    name: Test and build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          yes | sdkmanager --licenses >/dev/null || true
+
+      - name: Locate project
+        id: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f "$GITHUB_WORKSPACE/gradlew" ]]; then
+            project_dir="$GITHUB_WORKSPACE"
+          else
+            zip_file="$(find "$GITHUB_WORKSPACE" -maxdepth 3 -type f \( -name 'LostKingdomsAndroid-review*.zip' -o -name 'LostKingdomsAndroid-fixed.zip' \) -print -quit)"
+            if [[ -z "$zip_file" ]]; then
+              echo "Could not find gradlew or a LostKingdomsAndroid ZIP archive."
+              exit 1
+            fi
+            extract_dir="$RUNNER_TEMP/lostkingdoms-extracted"
+            mkdir -p "$extract_dir"
+            unzip -q "$zip_file" -d "$extract_dir"
+            project_dir="$(find "$extract_dir" -type f -name gradlew -printf '%h\n' -quit)"
+            if [[ -z "$project_dir" ]]; then
+              echo "The ZIP archive does not contain gradlew."
+              exit 1
+            fi
+          fi
+          echo "project_dir=$project_dir" >> "$GITHUB_OUTPUT"
+          echo "Using project directory: $project_dir"
+
+      - name: Make Gradle executable
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        run: ./gradlew --no-daemon :core:test
+
+      - name: Build Debug APK
+        working-directory: ${{ steps.project.outputs.project_dir }}
+        run: ./gradlew --no-daemon :android:assembleDebug
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lost-kingdoms-debug-apk
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            ${{ steps.project.outputs.project_dir }}/android/build/outputs/apk/debug/*.apk

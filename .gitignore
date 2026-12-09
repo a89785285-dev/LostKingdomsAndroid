@@ -1,0 +1,17 @@
+# Gradle and Android build output
+.gradle/
+**/build/
+local.properties
+
+# Release signing material
+keystore.properties
+keystore/
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# IDE and OS files
+.idea/
+*.iml
+.DS_Store
