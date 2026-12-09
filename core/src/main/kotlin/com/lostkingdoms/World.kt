@@ -26,6 +26,9 @@ class World {
     var quest = 0
     val progression = ProgressionState()
     val buildings = ArrayList<PlacedBuilding>()
+    val npcs = listOf(Npcs.lyra) + Npcs.village
+    val dialogue = DialogueState()
+    val sideQuests = QuestLog()
     val resources = ArrayList<Res>()
     private val statics = ArrayList<Prop>()
     private var cache: List<ModelInstance>? = null
@@ -83,6 +86,20 @@ class World {
         lyra.place(4f, 0f, -4f)
         statics += lyra
         solids += Solid(4f, -4f, 0.8f, null)
+
+        val villageColors = mapOf(
+            NpcId.DARIUS to (Color.valueOf("5B3A29") to Color.valueOf("A9B1BA")),
+            NpcId.ELDEN to (Color.valueOf("6B4A2C") to Color.valueOf("D9A441")),
+            NpcId.MIRA to (Color.valueOf("3E9B6A") to Color.valueOf("E8D9B0")),
+            NpcId.THORIN to (Color.valueOf("7A2F2F") to Color.valueOf("A9B1BA"))
+        )
+        for (npc in Npcs.village) {
+            val colors = villageColors.getValue(npc.id)
+            val prop = Characters.villager(colors.first, colors.second)
+            prop.place(npc.x, 0f, npc.z)
+            statics += prop
+            solids += Solid(npc.x, npc.z, 0.8f, null)
+        }
     }
 
     private fun spot(minR: Float, maxR: Float): Pair<Float, Float> {
@@ -137,6 +154,16 @@ class World {
         return placed
     }
 
+    fun acceptSideQuest(id: String): Boolean {
+        val quest = SideQuests.all.firstOrNull { it.id == id } ?: return false
+        return sideQuests.accept(quest)
+    }
+
+    fun completeSideQuest(id: String): Boolean {
+        val quest = SideQuests.all.firstOrNull { it.id == id } ?: return false
+        return sideQuests.complete(quest, inv, progression)
+    }
+
     fun ar(kind: String): String = when (kind) {
         "wood" -> "خشب"
         "stone" -> "حجر"
@@ -158,6 +185,8 @@ class World {
 
     /** Gathers the nearest resource in reach. Returns a short Arabic message for the HUD. */
     fun interact(px: Float, pz: Float): String {
+        val npc = npcs.minByOrNull { distance(it.x, it.z, px, pz) }
+        val npcDistance = npc?.let { distance(it.x, it.z, px, pz) } ?: Float.MAX_VALUE
         var best: Res? = null
         var bd = Float.MAX_VALUE
         for (r in resources) {
@@ -166,6 +195,10 @@ class World {
             val dz = r.z - pz
             val d = sqrt(dx * dx + dz * dz)
             if (d < bd) { bd = d; best = r }
+        }
+        if (npc != null && npcDistance <= 3.2f && npcDistance <= bd) {
+            val line = dialogue.next(npc)
+            return "${line.speaker}: ${line.text}"
         }
         val r = best ?: return "لا يوجد شيء قريب"
         if (bd > 3.2f) return "اقترب أكثر"
@@ -176,6 +209,12 @@ class World {
         progression.addXp(10)
         while (quest < goals.size && count(goals[quest].first) >= goals[quest].second) quest++
         return "+1 ${ar(r.kind)}"
+    }
+
+    private fun distance(ax: Float, az: Float, bx: Float, bz: Float): Float {
+        val dx = ax - bx
+        val dz = az - bz
+        return sqrt(dx * dx + dz * dz)
     }
 
     fun instances(): List<ModelInstance> =

@@ -80,4 +80,15 @@ object Characters {
         add(Parts.box(0.36f, 0.08f, 0.2f, white), 0.55f, 1.7f, 0.25f)
         add(Parts.cylinder(0.07f, 0.4f, cloth), 0.55f, 1.95f, 0.25f)
     }
+
+    /** Shared stylized body for village NPCs; role colors keep each resident distinct. */
+    fun villager(body: Color, accent: Color): Prop = buildProp {
+        add(Parts.cylinder(0.62f, 1.0f, body), 0f, 0.5f, 0f)
+        add(Parts.box(0.82f, 1.0f, 0.55f, body), 0f, 1.45f, 0f)
+        add(Parts.box(0.9f, 0.18f, 0.62f, accent), 0f, 1.85f, 0f)
+        add(Parts.cylinder(0.38f, 0.65f, Color.valueOf("F0C29B")), 0f, 2.35f, 0f)
+        add(Parts.ball(0.43f, 0.22f, 0.42f, accent), 0f, 2.7f, 0f)
+        add(Parts.box(0.25f, 0.8f, 0.22f, body), -0.55f, 1.35f, 0f)
+        add(Parts.box(0.25f, 0.8f, 0.22f, body), 0.55f, 1.35f, 0f)
+    }
 }
